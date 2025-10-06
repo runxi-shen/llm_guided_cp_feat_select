@@ -1,0 +1,106 @@
+# Compartment-Channel Validation Rules
+#
+# This configuration defines which cellular markers (channels) are biologically
+# valid, suspicious, or forbidden in each CellProfiler compartment.
+#
+# Categories:
+#   - allowed: Biologically expected and common
+#   - suspicious: Unusual but possible (may need review)
+#   - forbidden: Biologically impossible or highly unlikely
+
+compartment_channel_rules:
+  Nuclei:
+    allowed:
+      - DNA
+      - DAPI
+      - Hoechst
+      - EdU
+      - Histone
+      - GFP  # Generic markers can be anywhere
+      - RFP
+      - CFP
+      - YFP
+      - mCherry
+    suspicious:
+      - Actin      # Some actin in nucleus (nuclear actin)
+      - Tubulin    # Rare but possible (nuclear microtubules)
+      - ER         # Nuclear envelope is continuous with ER
+    forbidden:
+      - Mito
+      - MitoTracker
+      - Golgi
+      - GM130
+      - Phalloidin  # Actin marker, cytoplasmic
+
+  Cytoplasm:
+    allowed:
+      - Mito
+      - MitoTracker
+      - ER
+      - PDI
+      - Golgi
+      - GM130
+      - Actin
+      - Phalloidin
+      - Tubulin
+      - GFP
+      - RFP
+      - CFP
+      - YFP
+      - mCherry
+      - AGP
+    suspicious:
+      - DNA        # Mitochondrial DNA or extranuclear DNA (rare)
+      - DAPI       # Should be nuclear but can bleed into cytoplasm
+      - Hoechst
+    forbidden: []
+
+  Cells:
+    # Whole cell measurements - everything is allowed
+    allowed:
+      - DNA
+      - DAPI
+      - Hoechst
+      - Mito
+      - MitoTracker
+      - ER
+      - PDI
+      - Golgi
+      - GM130
+      - Actin
+      - Phalloidin
+      - Tubulin
+      - GFP
+      - RFP
+      - CFP
+      - YFP
+      - mCherry
+      - AGP
+      - TxControl
+    suspicious: []
+    forbidden: []
+
+# Special rules for correlation features
+# Correlation features measure colocalization between two channels
+correlation_rules:
+  # Both channels must be valid in the compartment
+  require_both_channels_valid: true
+
+  # Some correlations are biologically expected
+  expected_correlations:
+    - [DNA, Histone]     # DNA and histones colocalize in nucleus
+    - [ER, Golgi]        # ER and Golgi are part of endomembrane system
+    - [Actin, Tubulin]   # Cytoskeleton components
+
+  # Some correlations are unusual
+  suspicious_correlations:
+    - [DNA, Mito]        # Nuclear DNA shouldn't colocalize with mitochondria
+    - [Golgi, DNA]       # Golgi is cytoplasmic, DNA is nuclear
+
+# Morphological features (AreaShape, Location) don't have channel restrictions
+morphological_features:
+  categories:
+    - AreaShape
+    - Location
+    - Neighbors
+  channel_validation: false  # Skip channel validation for these
