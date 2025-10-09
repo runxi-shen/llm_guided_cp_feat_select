@@ -49,11 +49,11 @@ compartment_channel_rules:
       - YFP
       - mCherry
       - AGP
-    suspicious:
-      - DNA        # Mitochondrial DNA or extranuclear DNA (rare)
-      - DAPI       # Should be nuclear but can bleed into cytoplasm
-      - Hoechst
-    forbidden: []
+    suspicious: []
+    forbidden:
+      - DNA        # Nuclear marker, should not be measured in cytoplasm
+      - DAPI       # Nuclear stain, cytoplasmic signal is imaging artifact
+      - Hoechst    # Nuclear stain, cytoplasmic signal is imaging artifact
 
   Cells:
     # Whole cell measurements - everything is allowed

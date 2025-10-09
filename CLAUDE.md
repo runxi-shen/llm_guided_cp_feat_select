@@ -6,6 +6,19 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 This repository contains cell imaging analyses for LLM-guided CellProfiler feature selection. The project aims to leverage large language models to intelligently select relevant features from CellProfiler outputs for downstream analysis.
 
+**Current Status:** Phase 2 Complete (xRFM Integration) → Planning Phase 3 (LLM-Guided Refinement)
+
+## Quick Start for New Sessions
+
+**IMPORTANT:** Before starting work, read these context files:
+
+1. **`docs/PROJECT_STATUS.md`** - Current implementation status, completed features, known issues
+2. **`docs/PHASE3_PLAN.md`** - Detailed plan for next phase (LLM-guided feature refinement)
+3. **`docs/biological_rules_guide.md`** - Phase 1 biological validation rules
+4. **`docs/adding_custom_rules.md`** - How to extend validation rules
+
+These files contain critical context about what's been implemented and what needs to be done next.
+
 ## Environment Management
 
 **Package Manager: Pixi (Minimalist Approach)**

@@ -1,0 +1,11 @@
+{
+  "features": [
+    "Cytoplasm_Correlation_RWC_GFP_DNA",
+    "Cytoplasm_Correlation_RWC_Mito_GFP",
+    "Cells_Intensity_MeanIntensityEdge_GFP",
+    "Cytoplasm_Correlation_RWC_DNA_GFP",
+    "Nuclei_Correlation_K_Mito_GFP",
+    "Cytoplasm_Texture_SumAverage_GFP_5_01_256"
+  ],
+  "count": 6
+}

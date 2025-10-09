@@ -1,0 +1,208 @@
+{
+  "version": "1",
+  "metadata": {
+    "marimo_version": "0.16.5"
+  },
+  "cells": [
+    {
+      "id": "MJUe",
+      "code_hash": "f2f0b491c330585792cba7f005abdf43",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/html": "<span class=\"markdown prose dark:prose-invert\"><h1 id=\"phase-3-iterative-feature-refinement-evaluation-dashboard\">Phase 3: Iterative Feature Refinement - Evaluation Dashboard</h1>\n<span class=\"paragraph\">This notebook evaluates and visualizes the results of LLM-guided iterative feature refinement for xRFM.</span>\n<h2 id=\"sections\">Sections:</h2>\n<ol>\n<li>Load refinement results</li>\n<li>Compare AUROC: Original vs Refined features</li>\n<li>Visualize refinement history</li>\n<li>Analyze feature composition</li>\n<li>Interpret LLM decisions</li>\n</ol></span>"
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "vblA",
+      "code_hash": "eb97cb386c3b4c4051814f7709e09e07",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/html": "<span class=\"markdown prose dark:prose-invert\"><h2 id=\"1-load-refinement-results\">1. Load Refinement Results</h2></span>"
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "Xref",
+      "code_hash": "729604acae0a138024809a7cb0c90c28",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/html": "<span class=\"markdown prose dark:prose-invert\"><h2 id=\"2-compare-performance-original-vs-refined-features\">2. Compare Performance: Original vs Refined Features</h2></span>"
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "Hstk",
+      "code_hash": "fabb6a9e09fbfa4261aff4b8e928f7ae",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/html": "<span class=\"markdown prose dark:prose-invert\"><h2 id=\"3-visualize-refinement-history\">3. Visualize Refinement History</h2></span>"
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "iLit",
+      "code_hash": "51d3160280c5645b2cb41c36f60ad3b7",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/html": "<span class=\"markdown prose dark:prose-invert\"><h2 id=\"4-analyze-feature-composition\">4. Analyze Feature Composition</h2></span>"
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "qnkX",
+      "code_hash": "250e03ed612fe5c7d006b740eae5644b",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/html": "<span class=\"markdown prose dark:prose-invert\"><h2 id=\"5-interpret-llm-decisions\">5. Interpret LLM Decisions</h2></span>"
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "DnEU",
+      "code_hash": "81dbcc7a91bea833fd1a3672373314df",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/html": "<span class=\"markdown prose dark:prose-invert\"><h2 id=\"6-export-refined-features-for-production\">6. Export Refined Features for Production</h2>\n<span class=\"paragraph\">Use the refined feature list for downstream analysis.</span></span>"
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "Pvdt",
+      "code_hash": "7c5d0d6a35b42b3fe912af81ed8446e6",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/html": "<span class=\"markdown prose dark:prose-invert\"><h2 id=\"summary\">Summary</h2>\n<span class=\"paragraph\">This dashboard provides:</span>\n<ul>\n<li>\u2705 Performance comparison (Original vs Refined)</li>\n<li>\u2705 Refinement history visualization</li>\n<li>\u2705 Feature composition analysis</li>\n<li>\u2705 LLM decision interpretation</li>\n<li>\u2705 Export for production use</li>\n</ul>\n<span class=\"paragraph\"><strong>Next steps:</strong></span>\n<ol>\n<li>If refined features show improvement, use them for final model training</li>\n<li>If not, adjust refinement parameters (reduction_rate, corr_threshold, etc.)</li>\n<li>Run multiple refinement experiments and compare</li>\n</ol></span>"
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "Hbol",
+      "code_hash": "76da72137c258f33af1d61120e9c16ee",
+      "outputs": [],
+      "console": []
+    },
+    {
+      "id": "bkHC",
+      "code_hash": "5d7bed5ef1ab49e6d16de6d40999c9ed",
+      "outputs": [],
+      "console": []
+    },
+    {
+      "id": "lEQa",
+      "code_hash": "70c2c87c7c67db0b9e907cb0801544a3",
+      "outputs": [],
+      "console": []
+    },
+    {
+      "id": "PKri",
+      "code_hash": "abcae29f9eb4cd43870dff5cd9cea962",
+      "outputs": [],
+      "console": []
+    },
+    {
+      "id": "SFPL",
+      "code_hash": "91a70c89dfffa0790fd8dd7a002131d1",
+      "outputs": [],
+      "console": []
+    },
+    {
+      "id": "BYtC",
+      "code_hash": "44f917171f57577d75e63ec410a273a5",
+      "outputs": [],
+      "console": []
+    },
+    {
+      "id": "RGSE",
+      "code_hash": "fa4a15fb1b726bdee3f7d2f7ccfb393e",
+      "outputs": [],
+      "console": []
+    },
+    {
+      "id": "Kclp",
+      "code_hash": "c9a6a808b541e9b04a825affa600f713",
+      "outputs": [],
+      "console": []
+    },
+    {
+      "id": "emfo",
+      "code_hash": "acfe8a7c5eab9c98b7545002b6b608bf",
+      "outputs": [],
+      "console": []
+    },
+    {
+      "id": "nWHF",
+      "code_hash": "03638e3530c0bf3bbc667299f9be162d",
+      "outputs": [],
+      "console": []
+    },
+    {
+      "id": "ZHCJ",
+      "code_hash": "06f7a0c60849c89d8a34f5b32d9ebd55",
+      "outputs": [],
+      "console": []
+    },
+    {
+      "id": "ROlb",
+      "code_hash": "a8ea67a2526c46c16b8071acd3dd173f",
+      "outputs": [],
+      "console": []
+    },
+    {
+      "id": "TqIu",
+      "code_hash": "a3e5c0afe313e2d3ae3ded5935ee4057",
+      "outputs": [],
+      "console": []
+    },
+    {
+      "id": "Vxnm",
+      "code_hash": "9b109ca93faa522d1bc62ef594709360",
+      "outputs": [],
+      "console": []
+    },
+    {
+      "id": "ulZA",
+      "code_hash": "034c87d5072d62e589755f47cebd3bac",
+      "outputs": [],
+      "console": []
+    },
+    {
+      "id": "ecfG",
+      "code_hash": "d8eff408ab5603a2e307db81617030ee",
+      "outputs": [],
+      "console": []
+    }
+  ]
+}

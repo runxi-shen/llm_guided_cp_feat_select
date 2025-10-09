@@ -1,0 +1,29 @@
+{
+  "features": [
+    "Cytoplasm_Correlation_RWC_GFP_DNA",
+    "Cytoplasm_Correlation_RWC_Mito_GFP",
+    "Cells_Intensity_MeanIntensityEdge_GFP",
+    "Cytoplasm_Correlation_RWC_DNA_GFP",
+    "Nuclei_Correlation_K_Mito_GFP",
+    "Cytoplasm_Texture_SumAverage_GFP_5_01_256",
+    "Nuclei_Correlation_RWC_GFP_Mito",
+    "Cytoplasm_Texture_InfoMeas1_GFP_20_00_256",
+    "Cells_Correlation_RWC_GFP_DNA",
+    "Cells_Intensity_MinIntensityEdge_GFP",
+    "Cytoplasm_Texture_InfoMeas1_GFP_20_03_256",
+    "Nuclei_Correlation_RWC_Mito_GFP",
+    "Cells_Intensity_MaxIntensityEdge_GFP",
+    "Nuclei_RadialDistribution_MeanFrac_GFP_9of10",
+    "Cells_Correlation_Correlation_AGP_GFP",
+    "Cytoplasm_Texture_InfoMeas1_GFP_20_01_256",
+    "Cytoplasm_Texture_InfoMeas1_GFP_20_02_256",
+    "Cytoplasm_Granularity_3_GFP",
+    "Cytoplasm_Granularity_7_GFP",
+    "Cells_RadialDistribution_RadialCV_GFP_1of10",
+    "Cytoplasm_RadialDistribution_MeanFrac_GFP_8of10",
+    "Nuclei_Texture_Correlation_GFP_20_02_256",
+    "Nuclei_Granularity_5_GFP"
+  ],
+  "count": 23,
+  "mode": "permissive"
+}

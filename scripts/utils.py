@@ -2,9 +2,14 @@ import sys
 import os
 import numpy as np
 import pandas as pd
+import polars as pl
 import cupy as cp
 import xgboost as xgb
+import torch
+from xrfm import xRFM
 from sklearn.preprocessing import LabelEncoder
+from sklearn.model_selection import train_test_split
+from sklearn.metrics import roc_auc_score
 from tqdm.auto import tqdm
 from tqdm.contrib.concurrent import thread_map
 import pyarrow as pa
@@ -141,15 +146,20 @@ def stratify_by_plate(df_sampled: pd.DataFrame, plate: str):
 """
 def experimental_runner(
     exp_dframe: pd.DataFrame,
-    pq_writer,
-    log_file,
     feat_type,
+    classifier_type='xgb',
+    adaptive_reg=False,
     group_key_one="Metadata_symbol",
     group_key_two="Metadata_gene_allele",
     threshold_key="Metadata_node_type",
 ):
     """
     Run Reference v.s. Variant experiments
+
+    Parameters:
+    -----------
+    classifier_type : str, default='xgb'
+        Type of classifier to use. Options: 'xgb' (XGBoost) or 'xrfm' (xRFM feature learning)
     """
     exp_dframe = get_classifier_features(exp_dframe, feat_type)
     feat_cols = find_feat_cols(exp_dframe)
@@ -158,12 +168,20 @@ def experimental_runner(
     if len(feat_cols) == 0:
         return pd.DataFrame(), pd.DataFrame()
 
+    # Select classifier function based on classifier_type
+    if classifier_type == 'xgb':
+        classifier_fn = xgb_classifier
+    elif classifier_type == 'xrfm':
+        classifier_fn = xrfm_classifier
+    else:
+        raise ValueError(f"Unknown classifier_type: {classifier_type}. Must be 'xgb' or 'xrfm'.")
+
     group_list = []
     pair_list = []
     feat_list = []
     info_list = []
+    cell_list = []
 
-    log_file.write(f"Running XGBboost classifiers w/ {feat_type} features on target variants:\n")
     ## First group the df by reference genes
     groups = exp_dframe.groupby(group_key_one).groups
     for key in tqdm(groups.keys()):
@@ -173,7 +191,7 @@ def experimental_runner(
             continue
         df_group_one = dframe_grouped[
             dframe_grouped[threshold_key] != "allele" #== "disease_wt", sometimes the reference is misannotated (e.g. KRAS)
-        ].reset_index(drop=True)
+        ].reset_index(drop=True).copy()
         df_group_one["Label"] = 1
 
         ## Then group the gene-specific df by different variant alleles
@@ -183,7 +201,7 @@ def experimental_runner(
             .groups
         )
         for subkey in subgroups.keys():
-            df_group_two = dframe_grouped.loc[subgroups[subkey]].reset_index(drop=True)
+            df_group_two = dframe_grouped.loc[subgroups[subkey]].reset_index(drop=True).copy()
             df_group_two["Label"] = 0
             plate_list = get_common_plates(df_group_one, df_group_two)
 
@@ -198,9 +216,14 @@ def experimental_runner(
                 ## Define the func. for thread_map the plate on the same df_sampled
                 def classify_by_plate_helper(plate):
                     df_train, df_test = stratify_by_plate(df_sampled, plate)
-                    feat_importances, classifier_info, predictions = xgb_classifier(
-                        df_train, df_test, log_file
-                    )
+                    if classifier_type == 'xrfm':
+                        feat_importances, classifier_info, predictions = classifier_fn(
+                            df_train, df_test, adaptive_reg=adaptive_reg
+                        )
+                    else:
+                        feat_importances, classifier_info, predictions = classifier_fn(
+                            df_train, df_test
+                        )
                     return {plate: [feat_importances, classifier_info, predictions]}
                 try:
                     result = thread_map(classify_by_plate_helper, plate_list)
@@ -213,7 +236,6 @@ def experimental_runner(
                             info_list.append(list(res.values())[0][1])
                             pred_list.append(list(res.values())[0][2])
                         else:
-                            log_file.write(f"Skipped classification result for {key}_{subkey}\n")
                             print(f"Skipping classification result for {key}_{subkey}...")
                             feat_list.append([None] * len(feat_cols))
                             group_list.append(key)
@@ -223,13 +245,12 @@ def experimental_runner(
                     cell_preds = pd.concat(pred_list, axis=0)
                     cell_preds["Metadata_Feature_Type"] = feat_type
                     cell_preds["Metadata_Control"] = False
-                    table = pa.Table.from_pandas(cell_preds, preserve_index=False)
-                    pq_writer.write_table(table)
+                    cell_preds["Metadata_Gene_Allele"] = subkey
+                    
+                    # pq_writer.write_table(table)
+                    cell_list.append(cell_preds)
                 except Exception as e:
                     print(e)
-                    log_file.write(f"{key}, {subkey} error: {e}\n")
-        #     break
-        # break
 
     # Store feature importance
     df_feat_one = pd.DataFrame({"Group1": group_list, "Group2": pair_list})
@@ -243,12 +264,13 @@ def experimental_runner(
     df_result["Metadata_Control"] = False
     df_result["Metadata_Feature_Type"] = feat_type
 
-    log_file.write(f"Finished running XGBboost classifiers w/ {feat_type} features on target variants.\n")
-    log_file.write(f"===========================================================================\n\n")
-    return df_feat, df_result
+    df_cell_pred_result = pd.concat(cell_list, ignore_index=True)
+    # pq_writer.close()
+
+    return df_feat, df_cell_pred_result, df_result
 
 
-def xgb_classifier(df_train, df_test, log_file, target="Label", shuffle=False):
+def xgb_classifier(df_train, df_test, target="Label", shuffle=False):
     """
     CPU-only XGBoost classifier for single-cell profiles from ref. and var. alleles.
     Simplified version without GPU dependencies for better stability and debugging.
@@ -264,8 +286,8 @@ def xgb_classifier(df_train, df_test, log_file, target="Label", shuffle=False):
     wells = ",".join(sorted(df_train['Metadata_well_position'].unique()))
 
     if (num_pos == 0) or (num_neg == 0):
-        log_file.write(f"Missing positive/negative labels for {gene_symbols} in wells: {wells} from plates {unique_plates}\n")
-        log_file.write(f"Size of pos: {num_pos}, Size of neg: {num_neg}\n")
+        print(f"Missing positive/negative labels for {gene_symbols} in wells: {wells} from plates {unique_plates}\n")
+        # log_file.write(f"Size of pos: {num_pos}, Size of neg: {num_neg}\n")
         print(f"Size of pos: {num_pos}, Size of neg: {num_neg}")
         feat_importances = pd.Series(np.nan, index=df_train[feat_col].columns)
         return feat_importances, None, None
@@ -273,8 +295,8 @@ def xgb_classifier(df_train, df_test, log_file, target="Label", shuffle=False):
     scale_pos_weight = num_neg / num_pos
 
     if (scale_pos_weight > 100) or (scale_pos_weight < 0.01):
-        log_file.write(f"Extreme class imbalance for {gene_symbols} in wells: {wells} from plates {unique_plates}\n")
-        log_file.write(f"Scale_pos_weight: {scale_pos_weight}, Size of pos: {num_pos}, Size of neg: {num_neg}\n")
+        print(f"Extreme class imbalance for {gene_symbols} in wells: {wells} from plates {unique_plates}\n")
+        # log_file.write(f"Scale_pos_weight: {scale_pos_weight}, Size of pos: {num_pos}, Size of neg: {num_neg}\n")
         print(
             f"Scale_pos_weight: {scale_pos_weight}, Size of pos: {num_pos}, Size of neg: {num_neg}"
         )
@@ -351,3 +373,246 @@ def xgb_classifier(df_train, df_test, log_file, target="Label", shuffle=False):
     })
 
     return feat_importances, classifier_df, pred_df
+
+
+def xrfm_classifier(df_train, df_test, target="Label", shuffle=False, adaptive_reg=True):
+    """
+    xRFM (feature learning) classifier for single-cell profiles from ref. and var. alleles.
+    Uses PyTorch tensors and GPU acceleration if available.
+    """
+    feat_col = find_feat_cols(df_train)
+    feat_col.remove(target)
+
+    num_pos = df_train[df_train[target] == 1].shape[0]
+    num_neg = df_train[df_train[target] == 0].shape[0]
+
+    unique_plates = ",".join(sorted(df_train['Metadata_Plate'].unique()))
+    gene_symbols = ",".join(sorted(df_train['Metadata_symbol'].unique()))
+    wells = ",".join(sorted(df_train['Metadata_well_position'].unique()))
+
+    if (num_pos == 0) or (num_neg == 0):
+        # log_file.write(f"Missing positive/negative labels for {gene_symbols} in wells: {wells} from plates {unique_plates}\n")
+        # log_file.write(f"Size of pos: {num_pos}, Size of neg: {num_neg}\n")
+        print(f"Missing positive/negative labels for {gene_symbols} in wells: {wells} from plates {unique_plates}\n")
+        print(f"Size of pos: {num_pos}, Size of neg: {num_neg}")
+        feat_importances = pd.Series(np.nan, index=df_train[feat_col].columns)
+        return feat_importances, None, None
+
+    # Check class imbalance
+    scale_pos_weight = num_neg / num_pos
+    if (scale_pos_weight > 100) or (scale_pos_weight < 0.01):
+        # log_file.write(f"Extreme class imbalance for {gene_symbols} in wells: {wells} from plates {unique_plates}\n")
+        # log_file.write(f"Scale_pos_weight: {scale_pos_weight}, Size of pos: {num_pos}, Size of neg: {num_neg}\n")
+        print(f"Extreme class imbalance for {gene_symbols} in wells: {wells} from plates {unique_plates}\n")
+        print(
+            f"Scale_pos_weight: {scale_pos_weight}, Size of pos: {num_pos}, Size of neg: {num_neg}"
+        )
+        feat_importances = pd.Series(np.nan, index=df_train[feat_col].columns)
+        return feat_importances, None, None
+
+    # Setup device
+    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+
+    # Split training data into train/validation (80/20)
+    X_trainval = df_train[feat_col].to_numpy()
+    y_trainval = df_train[target].values
+    X_train, X_val, y_train, y_val = train_test_split(
+        X_trainval, y_trainval, test_size=0.2, random_state=0, stratify=y_trainval
+    )
+
+    # Convert to PyTorch tensors (make copies to ensure writability)
+    X_train = torch.from_numpy(X_train.copy()).float().to(device)
+    X_val = torch.from_numpy(X_val.copy()).float().to(device)
+    y_train = torch.from_numpy(y_train.copy()).long().to(device)
+    y_val = torch.from_numpy(y_val.copy()).long().to(device)
+    X_test = torch.from_numpy(df_test[feat_col].to_numpy().copy()).float().to(device)
+    y_test = df_test[target].values
+
+    # One-hot encode labels for xRFM (binary classification)
+    y_train_onehot = torch.nn.functional.one_hot(y_train, num_classes=2).float()
+    y_val_onehot = torch.nn.functional.one_hot(y_val, num_classes=2).float()
+
+    if shuffle:
+        # Create shuffled train labels
+        y_train_onehot = y_train_onehot[torch.randperm(len(y_train_onehot))]
+
+    # Adaptive parameter selection based on d/n ratio (dimensionality-to-sample ratio)
+    # This is critical for handling both filtered and unfiltered features
+    n_features = len(feat_col)
+    n_samples = len(X_train)
+    d_over_n = n_features / n_samples
+
+    # Default parameters (used for low-dimensional or non-adaptive mode)
+    reg_value = 0.01
+    bandwidth_value = 5.0
+    iters_value = 10
+    early_stop_mult = 1.05
+
+    # Adaptive scaling based on d/n ratio: higher d/n → stronger regularization
+    if adaptive_reg:
+        if d_over_n > 0.4:
+            # Very high dimensional (e.g., 500 features, 1000 samples)
+            reg_value, bandwidth_value, iters_value, early_stop_mult = 0.1, 2.0, 5, 1.02
+        elif d_over_n > 0.25:
+            # High dimensional (e.g., 500 features, 2000 samples)
+            reg_value, bandwidth_value, iters_value, early_stop_mult = 0.05, 3.0, 7, 1.03
+        elif d_over_n > 0.15:
+            # Medium dimensional (e.g., 200 features, 1500 samples)
+            reg_value, bandwidth_value, iters_value, early_stop_mult = 0.02, 4.0, 10, 1.05
+        # else: use defaults (low dimensional, <150 features after filtering)
+
+    # Optimized xRFM parameters with adaptive regularization
+    # Adapts to feature count vs sample size ratio (d/n)
+    rfm_params = {
+        'model': {
+            'kernel': 'l2',  # Standard Laplace kernel for numerical-only features
+            'bandwidth': bandwidth_value,  # Adaptive: lower for high d/n
+            'exponent': 1.0,
+            'diag': True,  # Diagonal M: reduces params from d² to d
+            'bandwidth_mode': 'constant',
+        },
+        'fit': {
+            'reg': reg_value,  # Adaptive: stronger for high d/n
+            'iters': iters_value,  # Adaptive: fewer for high d/n
+            'verbose': True,
+            'early_stop_rfm': True,
+            'early_stop_multiplier': early_stop_mult,  # Adaptive: more aggressive for high d/n
+            'method': 'lstsq',
+            'get_agop_best_model': True,
+        }
+    }
+
+    print(f"xRFM adaptive config: n_features={n_features}, n_samples={n_samples}, d/n={d_over_n:.3f}")
+    print(f"  → reg={reg_value}, bandwidth={bandwidth_value}, iters={iters_value}, early_stop={early_stop_mult}")
+  
+    # Configure and train xRFM model
+    try:
+        model = xRFM(rfm_params=rfm_params, device=device, tuning_metric='auc')
+        model.fit(X_train, y_train_onehot, X_val, y_val_onehot)
+
+        # Get predictions (probability of class 1)
+        y_pred_proba = model.predict_proba(X_test)
+        # Handle both tensor and numpy array outputs
+        if isinstance(y_pred_proba, torch.Tensor):
+            pred_score = y_pred_proba[:, 1].cpu().numpy()
+        else:
+            pred_score = y_pred_proba[:, 1]
+
+        # Extract feature importance from AGOP matrices
+        try:
+            agops = model.collect_best_agops()
+            # Aggregate diagonal entries across all leaf RFMs
+            if isinstance(agops, list):
+                # Average diagonal values across all leaf AGOPs
+                avg_diag = torch.zeros(X_train.shape[1], device=device)
+                for agop in agops:
+                    if agop is not None:
+                        # Handle both tensor and numpy array
+                        if isinstance(agop, torch.Tensor):
+                            # Check if diagonal (1D) or full matrix (2D)
+                            if agop.dim() == 1:
+                                avg_diag += torch.abs(agop)
+                            else:
+                                avg_diag += torch.abs(torch.diag(agop))
+                        else:
+                            # NumPy array
+                            if agop.ndim == 1:
+                                avg_diag += torch.abs(torch.tensor(agop, device=device))
+                            else:
+                                avg_diag += torch.abs(torch.tensor(np.diag(agop), device=device))
+                avg_diag /= len(agops)
+                feat_importances_values = avg_diag.cpu().numpy()
+            else:
+                # Single AGOP matrix
+                if isinstance(agops, torch.Tensor):
+                    if agops.dim() == 1:
+                        feat_importances_values = torch.abs(agops).cpu().numpy()
+                    else:
+                        feat_importances_values = torch.abs(torch.diag(agops)).cpu().numpy()
+                else:
+                    if agops.ndim == 1:
+                        feat_importances_values = np.abs(agops)
+                    else:
+                        feat_importances_values = np.abs(np.diag(agops))
+
+            # Normalize to sum to 1 (like XGBoost)
+            if feat_importances_values.sum() > 0:
+                feat_importances_values = feat_importances_values / feat_importances_values.sum()
+            feat_importances = pd.Series(feat_importances_values, index=df_train[feat_col].columns)
+            
+        except Exception as e:
+            # log_file.write(f"Failed to extract AGOP for {gene_symbols}: {e}\n")
+            print(f"Failed to extract AGOP: {e}")
+            feat_importances = pd.Series(np.nan, index=df_train[feat_col].columns)
+
+    except Exception as e:
+        # log_file.write(f"xRFM training failed for {gene_symbols} in wells: {wells}: {e}\n")
+        print(f"xRFM training failed: {e}")
+        feat_importances = pd.Series(np.nan, index=df_train[feat_col].columns)
+        return feat_importances, None, None
+
+    # Return classifier info (same format as XGBoost)
+    info_0 = df_test[df_test["Label"] == 0].iloc[0]
+    info_1 = df_test[df_test["Label"] == 1].iloc[0]
+    class_ID = (
+        info_0["Metadata_Plate"]
+        + "_"
+        + info_0["Metadata_well_position"]
+        + "_"
+        + info_1["Metadata_well_position"]
+    )
+
+    classifier_df = pd.DataFrame({
+        "Classifier_ID": [class_ID],
+        "Plate": [info_0["Metadata_Plate"]],
+        "trainsize_0": [sum(y_trainval == 0)],
+        "testsize_0": [sum(y_test == 0)],
+        "well_0": [info_0["Metadata_well_position"]],
+        "allele_0": [info_0["Metadata_gene_allele"]],
+        "trainsize_1": [sum(y_trainval == 1)],
+        "testsize_1": [sum(y_test == 1)],
+        "well_1": [info_1["Metadata_well_position"]],
+        "allele_1": [info_1["Metadata_gene_allele"]],
+    })
+
+    # Return cell-level predictions
+    cellID = df_test.apply(
+        lambda row: f"{row['Metadata_Plate']}_{row['Metadata_well_position']}_{row['Metadata_ImageNumber']}_{row['Metadata_ObjectNumber']}",
+        axis=1,
+    ).to_list()
+
+    pred_df = pd.DataFrame({
+        "Classifier_ID": class_ID,
+        "CellID": cellID,
+        "Label": y_test,
+        "Prediction": pred_score,
+    })
+
+    return feat_importances, classifier_df, pred_df
+
+# Calculate AUROC per classifier
+def calculate_auroc_per_classifier(pred_df):
+    auroc_scores = []
+    for classifier_id in pred_df['Classifier_ID'].unique():
+        clf_data = pred_df[pred_df['Classifier_ID'] == classifier_id]
+        if len(clf_data['Label'].unique()) == 2:  # Need both classes
+            try:
+                auroc = roc_auc_score(clf_data['Label'], clf_data['Prediction'])
+                auroc_scores.append(auroc)
+            except:
+                pass
+    return auroc_scores
+
+
+def auroc_report(pred_pq_file):
+    predictions = pl.read_parquet(pred_pq_file).to_pandas()
+    auroc_scores = calculate_auroc_per_classifier(predictions)
+    # Calculate mean AUROC
+    mean_auroc = np.mean(auroc_scores) if auroc_scores else 0
+
+    print(f"{pred_pq_file.split('/')[-1].split('.')[0]}:")
+    print(f"  Number of classifiers: {len(auroc_scores)}")
+    print(f"  Mean AUROC: {mean_auroc:.4f}")
+    print(f"  Std AUROC: {np.std(auroc_scores):.4f}" if auroc_scores else "  Std AUROC: N/A")
+    print(f"  Min AUROC: {np.min(auroc_scores):.4f}" if auroc_scores else "  Min AUROC: N/A")
+    print(f"  Max AUROC: {np.max(auroc_scores):.4f}" if auroc_scores else "  Max AUROC: N/A")
